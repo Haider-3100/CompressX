@@ -7,114 +7,199 @@
 struct Node {
     unsigned int count;  // how many times it appears
     int value;           // the byte value (used only by leaves)
-    int left;            // position of left child in the tree, -1 if none
-    int right;           // position of right child in the tree, -1 if none
+    int order;           // when it was created, used to break ties
+    Node* left;          // left child, nullptr for a leaf
+    Node* right;         // right child, nullptr for a leaf
 };
+
+// Deletes a node and everything below it
+void freeTree(Node* node) {
+    if (node == nullptr) {
+        return;
+    }
+    freeTree(node->left);
+    freeTree(node->right);
+    delete node;
+}
 
 // ---------- Min heap: the smallest count is always at the top ----------
 
-// True if node a should come before node b
-bool isSmaller(const vector<Node>& tree, int a, int b) {
-    if (tree[a].count == tree[b].count) {
-        return a < b;  // same count: the older node goes first
+// A heap written as a binary tree made of pointers. It is "complete": every
+// level is full except maybe the last, which fills from left to right.
+// Every node is smaller than (or equal to) its two children.
+// It only points to Huffman nodes; it does not own or delete them.
+class MinHeap {
+public:
+    MinHeap() : root(nullptr), count(0) {}
+    ~MinHeap() { freeSlots(root); }
+    MinHeap(const MinHeap&) = delete;
+    MinHeap& operator=(const MinHeap&) = delete;
+
+    size_t size() const { return count; }
+
+    void add(Node* node) {
+        // The new slot goes in the first free place on the last level
+        Slot* slot = new Slot{node, nullptr, nullptr, nullptr};
+        count++;
+        if (count == 1) {
+            root = slot;
+        } else {
+            Slot* parent = find(count / 2);
+            slot->parent = parent;
+            if (count % 2 == 0) {
+                parent->left = slot;
+            } else {
+                parent->right = slot;
+            }
+        }
+
+        // Move it up while it is smaller than its parent
+        while (slot->parent != nullptr &&
+               isSmaller(slot->item, slot->parent->item)) {
+            swap(slot->item, slot->parent->item);
+            slot = slot->parent;
+        }
     }
-    return tree[a].count < tree[b].count;
-}
 
-void swapItems(vector<int>& heap, int i, int j) {
-    int temp = heap[i];
-    heap[i] = heap[j];
-    heap[j] = temp;
-}
+    Node* removeSmallest() {
+        Node* smallest = root->item;
 
-void addToHeap(vector<int>& heap, const vector<Node>& tree, int node) {
-    heap.push_back(node);
-
-    // Move the new node up while it is smaller than its parent
-    int i = heap.size() - 1;
-    while (i > 0) {
-        int parent = (i - 1) / 2;
-        if (!isSmaller(tree, heap[i], heap[parent])) {
-            break;
+        // The last slot is removed and its item takes the place of the top
+        Slot* last = find(count);
+        count--;
+        if (last == root) {
+            delete root;
+            root = nullptr;
+            return smallest;
         }
-        swapItems(heap, i, parent);
-        i = parent;
+        root->item = last->item;
+        if (last->parent->left == last) {
+            last->parent->left = nullptr;
+        } else {
+            last->parent->right = nullptr;
+        }
+        delete last;
+
+        // Move the top item down while one of its children is smaller
+        Slot* slot = root;
+        while (true) {
+            Slot* best = slot;
+            if (slot->left != nullptr && isSmaller(slot->left->item, best->item)) {
+                best = slot->left;
+            }
+            if (slot->right != nullptr && isSmaller(slot->right->item, best->item)) {
+                best = slot->right;
+            }
+            if (best == slot) {
+                break;
+            }
+            swap(slot->item, best->item);
+            slot = best;
+        }
+        return smallest;
     }
-}
 
-int removeSmallest(vector<int>& heap, const vector<Node>& tree) {
-    int smallest = heap[0];
-    heap[0] = heap.back();
-    heap.pop_back();
+private:
+    struct Slot {
+        Node* item;
+        Slot* parent;
+        Slot* left;
+        Slot* right;
+    };
 
-    // Move the top node down while one of its children is smaller
-    int size = heap.size();
-    int i = 0;
-    while (true) {
-        int left = 2 * i + 1;
-        int right = 2 * i + 2;
-        int best = i;
+    Slot* root;
+    size_t count;  // how many slots there are
 
-        if (left < size && isSmaller(tree, heap[left], heap[best])) {
-            best = left;
+    // True if node a should come before node b
+    static bool isSmaller(const Node* a, const Node* b) {
+        if (a->count == b->count) {
+            return a->order < b->order;  // same count: the older node goes first
         }
-        if (right < size && isSmaller(tree, heap[right], heap[best])) {
-            best = right;
-        }
-        if (best == i) {
-            break;
-        }
-        swapItems(heap, i, best);
-        i = best;
+        return a->count < b->count;
     }
-    return smallest;
-}
+
+    // Finds the slot at 'position' (1 = top, 2 and 3 = its children, ...).
+    // The bits of the position after the first 1 tell the way down:
+    // 0 means go left, 1 means go right.
+    Slot* find(size_t position) const {
+        int steps = 0;
+        for (size_t p = position; p > 1; p = p / 2) {
+            steps++;
+        }
+        Slot* slot = root;
+        for (int i = steps - 1; i >= 0; i--) {
+            slot = ((position >> i) & 1) == 0 ? slot->left : slot->right;
+        }
+        return slot;
+    }
+
+    static void freeSlots(Slot* slot) {
+        if (slot == nullptr) {
+            return;
+        }
+        freeSlots(slot->left);
+        freeSlots(slot->right);
+        delete slot;
+    }
+};
 
 // ---------- Huffman tree and codes ----------
 
-// Fills 'tree' and returns the position of the root (-1 if the file is empty)
-int buildTree(const vector<unsigned int>& counts, vector<Node>& tree) {
-    vector<int> heap;
+// Returns the root of the tree (nullptr if the file is empty).
+// The caller must free it with freeTree().
+Node* buildTree(const vector<unsigned int>& counts) {
+    MinHeap heap;
+    int created = 0;
 
     // One leaf for every byte value that appears
     for (int value = 0; value < 256; value++) {
         if (counts[value] > 0) {
-            Node leaf = {counts[value], value, -1, -1};
-            tree.push_back(leaf);
-            addToHeap(heap, tree, tree.size() - 1);
+            heap.add(new Node{counts[value], value, created++, nullptr, nullptr});
         }
     }
-    if (heap.empty()) {
-        return -1;
+    if (heap.size() == 0) {
+        return nullptr;
     }
 
     // Keep joining the two smallest nodes until only one is left
     while (heap.size() > 1) {
-        int first = removeSmallest(heap, tree);
-        int second = removeSmallest(heap, tree);
+        Node* first = heap.removeSmallest();
+        Node* second = heap.removeSmallest();
 
-        Node parent = {tree[first].count + tree[second].count, 0, first, second};
-        tree.push_back(parent);
-        addToHeap(heap, tree, tree.size() - 1);
+        heap.add(new Node{first->count + second->count, 0, created++, first, second});
     }
-    return heap[0];
+    return heap.removeSmallest();
 }
 
 // Walk down the tree: left adds a 0, right adds a 1
-void makeCodes(const vector<Node>& tree, int node, vector<int>& path,
-               vector<vector<int>>& codes) {
-    if (tree[node].left == -1) {  // leaf: the path is its code
-        codes[tree[node].value] = path;
+void makeCodes(const Node* node, vector<bool>& path,
+               vector<vector<bool>>& codes) {
+    if (node->left == nullptr) {  // leaf: the path is its code
+        codes[node->value] = path;
         return;
     }
 
-    path.push_back(0);
-    makeCodes(tree, tree[node].left, path, codes);
+    path.push_back(false);
+    makeCodes(node->left, path, codes);
     path.pop_back();
 
-    path.push_back(1);
-    makeCodes(tree, tree[node].right, path, codes);
+    path.push_back(true);
+    makeCodes(node->right, path, codes);
     path.pop_back();
+}
+
+// Builds the tree and the code of every byte value. Returns the root
+// (nullptr if the file is empty, then there are no codes).
+// Compress and decompress both use it, so they always get the same tree.
+Node* buildCodes(const vector<unsigned int>& counts,
+                 vector<vector<bool>>& codes) {
+    Node* root = buildTree(counts);
+    codes.assign(256, vector<bool>());
+    if (root != nullptr) {
+        vector<bool> path;
+        makeCodes(root, path, codes);
+    }
+    return root;
 }
 
 // ---------- Saving and loading numbers ----------
@@ -122,8 +207,7 @@ void makeCodes(const vector<Node>& tree, int node, vector<int>& path,
 // Save a number using 'size' bytes (smallest part first)
 void saveNumber(vector<unsigned char>& out, unsigned int number, int size) {
     for (int i = 0; i < size; i++) {
-        out.push_back(number % 256);
-        number = number / 256;
+        out.push_back((number >> (8 * i)) & 255);
     }
 }
 
@@ -131,10 +215,8 @@ void saveNumber(vector<unsigned char>& out, unsigned int number, int size) {
 unsigned int loadNumber(const vector<unsigned char>& in, size_t& position,
                         int size) {
     unsigned int number = 0;
-    unsigned int place = 1;
     for (int i = 0; i < size; i++) {
-        number = number + in[position] * place;
-        place = place * 256;
+        number |= static_cast<unsigned int>(in[position]) << (8 * i);
         position++;
     }
     return number;
@@ -151,47 +233,41 @@ bool Huffman::compress(const vector<unsigned char>& in,
 
     // Step 1: count every byte value
     vector<unsigned int> counts(256, 0);
-    for (size_t i = 0; i < in.size(); i++) {
-        counts[in[i]]++;
+    for (unsigned char byte : in) {
+        counts[byte]++;
     }
 
     // Step 2: save the counts, so we can build the same tree later
+    vector<unsigned char> table;
     int different = 0;
     for (int value = 0; value < 256; value++) {
         if (counts[value] > 0) {
             different++;
+            saveNumber(table, value, 1);
+            saveNumber(table, counts[value], 4);
         }
     }
     saveNumber(out, different, 2);
-    for (int value = 0; value < 256; value++) {
-        if (counts[value] > 0) {
-            saveNumber(out, value, 1);
-            saveNumber(out, counts[value], 4);
-        }
-    }
+    out.insert(out.end(), table.begin(), table.end());
 
-    // Step 3: build the tree and the codes
-    vector<Node> tree;
-    int root = buildTree(counts, tree);
-    if (root == -1) {
+    // Step 3: build the tree and the codes (the tree is not needed after this)
+    vector<vector<bool>> codes;
+    Node* root = buildCodes(counts, codes);
+    if (root == nullptr) {
         return true;  // empty file
     }
-    vector<vector<int>> codes(256);
-    vector<int> path;
-    makeCodes(tree, root, path, codes);
+    freeTree(root);
 
     // Step 4: write the code of every byte
     BitWriter writer;
-    for (size_t i = 0; i < in.size(); i++) {
-        for (size_t j = 0; j < codes[in[i]].size(); j++) {
-            writer.writeBit(codes[in[i]][j]);
+    for (unsigned char byte : in) {
+        for (bool bit : codes[byte]) {
+            writer.writeBit(bit);
         }
     }
     writer.finish();
 
-    for (size_t i = 0; i < writer.bytes.size(); i++) {
-        out.push_back(writer.bytes[i]);
-    }
+    out.insert(out.end(), writer.bytes.begin(), writer.bytes.end());
     return true;
 }
 
@@ -229,40 +305,33 @@ bool Huffman::decompress(const vector<unsigned char>& in,
     }
 
     // Step 2: build the same tree again
-    vector<Node> tree;
-    int root = buildTree(counts, tree);
+    vector<vector<bool>> codes;
+    Node* root = buildCodes(counts, codes);
 
     // Step 3: check that no data is missing or extra
     unsigned long long bits = 0;
-    if (root != -1) {
-        vector<vector<int>> codes(256);
-        vector<int> path;
-        makeCodes(tree, root, path, codes);
-        for (int value = 0; value < 256; value++) {
-            unsigned long long times = counts[value];
-            bits = bits + times * codes[value].size();
-        }
+    for (int value = 0; value < 256; value++) {
+        bits += static_cast<unsigned long long>(counts[value]) * codes[value].size();
     }
     if (in.size() - position != (bits + 7) / 8) {
+        freeTree(root);
         return false;
     }
 
     // Step 4: follow the bits down the tree; each leaf gives one byte
     BitReader reader(position);
     for (unsigned long long i = 0; i < total; i++) {
-        int node = root;
-        while (tree[node].left != -1) {
+        Node* node = root;
+        while (node->left != nullptr) {
             int bit = reader.readBit(in);
             if (bit == -1) {
+                freeTree(root);
                 return false;
             }
-            if (bit == 0) {
-                node = tree[node].left;
-            } else {
-                node = tree[node].right;
-            }
+            node = bit == 0 ? node->left : node->right;
         }
-        out.push_back(tree[node].value);
+        out.push_back(node->value);
     }
+    freeTree(root);
     return true;
 }
