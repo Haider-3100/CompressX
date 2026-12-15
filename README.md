@@ -9,7 +9,7 @@ Current progress: **Week 1 - Binary File Manager**
 ```
 cmake -S . -B build
 cmake --build build
-```
+```sdks
 
 ## Run
 
