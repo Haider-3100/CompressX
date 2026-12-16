@@ -2,343 +2,278 @@
 
 #include <algorithm>
 #include <filesystem>
-#include <fstream>
 #include <iostream>
 #include <set>
 
-namespace fs = std::filesystem;
+#include "Stats.h"
 
-static const char MAGIC[4] = {'C', 'M', 'P', 'X'};
-static const uint8_t VERSION = 1;
+namespace fs = std::filesystem;
 
 // ---------- Saving and loading numbers ----------
 
-// Save a number using 'size' bytes, smallest part first
-static void putNumber(ofstream& file, uint64_t number, int size) {
+// Save a number using 'size' bytes (smallest part first)
+static void saveNumber(vector<Byte>& out, uint64_t number, int size) {
     for (int i = 0; i < size; i++) {
-        file.put(static_cast<char>((number >> (8 * i)) & 255));
+        out.push_back((number >> (8 * i)) & 255);
     }
 }
 
-// Load a number of 'size' bytes. Returns false if the file ends too soon.
-static bool getNumber(ifstream& file, uint64_t& number, int size) {
+// Load a number of 'size' bytes and move 'position' forward.
+// Returns false if the data ends too soon.
+static bool loadNumber(const vector<Byte>& in, size_t& position, int size,
+                       uint64_t& number) {
+    if (in.size() - position < static_cast<size_t>(size)) {
+        return false;
+    }
     number = 0;
     for (int i = 0; i < size; i++) {
-        int byte = file.get();
-        if (byte == EOF) {
-            return false;
-        }
-        number |= static_cast<uint64_t>(byte) << (8 * i);
+        number |= static_cast<uint64_t>(in[position]) << (8 * i);
+        position++;
     }
     return true;
 }
 
-// ---------- UTF-8 paths ----------
-// Archive paths are always UTF-8, so a name like "résumé.txt" works on every
-// system. C++20 changed u8string() to return u8string, so handle both.
-
-static string toUtf8(const fs::path& path) {
-#ifdef __cpp_char8_t  // C++20 or newer
-    u8string text = path.u8string();
-    return string(text.begin(), text.end());
-#else
-    return path.u8string();
-#endif
-}
-
-static fs::path fromUtf8(const string& text) {
-#ifdef __cpp_char8_t  // C++20 or newer
-    return fs::path(u8string(text.begin(), text.end()));
-#else
-    return fs::u8path(text);
-#endif
-}
-
-// ---------- Finding the files to add ----------
+// ---------- Create ----------
 
 // Something we are going to put in the archive
-struct PendingEntry {
+struct Item {
     fs::path diskPath;   // where it is on this computer
     string archivePath;  // its path inside the archive
     bool isFolder;
 };
 
+static bool compareItems(const Item& a, const Item& b) {
+    return a.archivePath < b.archivePath;
+}
+
 // The name an input gets in the archive: its last part.
 // "docs/notes/" -> "notes", "." -> the name of the current folder
-static string baseName(const fs::path& input) {
+static string archiveName(const fs::path& input) {
     fs::path full = fs::absolute(input).lexically_normal();
     if (full.filename().empty()) {  // it ended with a slash
         full = full.parent_path();
     }
-    return toUtf8(full.filename());
+    return full.filename().generic_string();
 }
-
-// True if 'file' is the archive we are writing, so we don't pack it into itself
-static bool isArchiveItself(const fs::path& file, const fs::path& archiveFull) {
-    error_code error;
-    return fs::weakly_canonical(file, error) == archiveFull;
-}
-
-// Adds everything inside 'folder' to 'entries' and calls itself for
-// every sub-folder. Children are sorted by name, so the same folder
-// always gives the same archive.
-static bool collectFolder(const fs::path& folder, const string& archivePath,
-                          const fs::path& archiveFull,
-                          vector<PendingEntry>& entries) {
-    vector<fs::path> children;
-    error_code error;
-    fs::directory_iterator it(folder, error);
-    for (; !error && it != fs::directory_iterator(); it.increment(error)) {
-        children.push_back(it->path());
-    }
-    if (error) {
-        cout << "Could not read folder: " << toUtf8(folder) << "\n";
-        return false;
-    }
-    sort(children.begin(), children.end());
-
-    for (const fs::path& child : children) {
-        string name = archivePath + "/" + toUtf8(child.filename());
-        fs::file_status status = fs::symlink_status(child, error);
-
-        if (fs::is_symlink(status)) {
-            // Following links could loop forever, so leave them out
-            cout << "Skipping link: " << toUtf8(child) << "\n";
-        } else if (fs::is_directory(status)) {
-            entries.push_back({child, name, true});
-            if (!collectFolder(child, name, archiveFull, entries)) {
-                return false;
-            }
-        } else if (fs::is_regular_file(status)) {
-            if (!isArchiveItself(child, archiveFull)) {
-                entries.push_back({child, name, false});
-            }
-        } else {
-            cout << "Skipping (not a normal file): " << toUtf8(child) << "\n";
-        }
-    }
-    return true;
-}
-
-// Writing failed half way: close and delete the broken archive
-static bool giveUp(ofstream& file, const fs::path& archiveFile) {
-    file.close();
-    error_code error;
-    fs::remove(archiveFile, error);
-    return false;
-}
-
-// ---------- Create ----------
 
 bool Archive::create(const string& archivePath, const vector<string>& inputs,
-                     Algorithm algorithm) {
-    fs::path archiveFile(archivePath);
-    error_code error;
-    fs::path archiveFull = fs::weakly_canonical(archiveFile, error);
-
+                     Algorithm algorithm, int level) {
     // Step 1: make the list of everything to add
-    vector<PendingEntry> entries;
-    for (const string& input : inputs) {
-        fs::path inputPath(input);
-        fs::file_status status = fs::status(inputPath, error);
-        string name = baseName(inputPath);
-
-        if (fs::is_directory(status)) {
-            entries.push_back({inputPath, name, true});
-            if (!collectFolder(inputPath, name, archiveFull, entries)) {
+    vector<Item> items;
+    fs::path archiveFull = fs::weakly_canonical(archivePath);
+    try {
+        for (const string& input : inputs) {
+            string name = archiveName(input);
+            if (fs::is_regular_file(input)) {
+                items.push_back({input, name, false});
+            } else if (fs::is_directory(input)) {
+                size_t first = items.size();
+                items.push_back({input, name, true});
+                // Goes through every file and folder inside, however deep
+                for (const auto& found : fs::recursive_directory_iterator(input)) {
+                    fs::file_status status = found.symlink_status();
+                    string inside = fs::relative(found.path(), input).generic_string();
+                    if (fs::is_symlink(status)) {
+                        cout << "Skipping link: " << found.path().string() << "\n";
+                    } else if (fs::is_directory(status)) {
+                        items.push_back({found.path(), name + "/" + inside, true});
+                    } else if (fs::is_regular_file(status) &&
+                               fs::weakly_canonical(found.path()) != archiveFull) {
+                        items.push_back({found.path(), name + "/" + inside, false});
+                    }
+                }
+                // Sorted, so the same folder always gives the same archive
+                sort(items.begin() + first, items.end(), compareItems);
+            } else {
+                cout << "Not found: " << input << "\n";
                 return false;
             }
-        } else if (fs::is_regular_file(status)) {
-            entries.push_back({inputPath, name, false});
-        } else {
-            cout << "Not found: " << input << "\n";
-            return false;
         }
+    } catch (const fs::filesystem_error& error) {
+        cout << "Could not read the files: " << error.what() << "\n";
+        return false;
     }
 
-    // Step 2: check the names before writing anything
+    // Step 2: check the names before packing anything
     set<string> seen;
-    for (const PendingEntry& entry : entries) {
-        if (!isSafePath(entry.archivePath)) {
-            cout << "Cannot store this name in an archive: "
-                 << entry.archivePath << "\n";
+    for (const Item& item : items) {
+        if (!isSafePath(item.archivePath)) {
+            cout << "Cannot store this name in an archive: " << item.archivePath << "\n";
             return false;
         }
-        if (!seen.insert(entry.archivePath).second) {
-            cout << "Two inputs have the same name: " << entry.archivePath << "\n";
+        if (!seen.insert(item.archivePath).second) {
+            cout << "Two inputs have the same name: " << item.archivePath << "\n";
             return false;
         }
     }
-    if (entries.size() > 4294967295u) {
-        cout << "Too many files for one archive\n";
-        return false;
-    }
 
-    // Step 3: write the header
-    ofstream file(archiveFile, ios::binary);
-    if (!file) {
-        cout << "Could not create: " << archivePath << "\n";
-        return false;
-    }
-    file.write(MAGIC, 4);
-    putNumber(file, VERSION, 1);
-    putNumber(file, 0, 1);  // flags
-    putNumber(file, entries.size(), 4);
+    // Step 3: build the whole archive in memory
+    vector<Byte> out = {'C', 'M', 'P', 'X'};
+    saveNumber(out, 1, 1);  // version
+    saveNumber(out, 0, 1);  // flags
+    saveNumber(out, items.size(), 4);
 
-    // Step 4: compress and write every entry
-    uint64_t totalOriginal = 0, totalCompressed = 0;
-    int fileCount = 0;
-    for (const PendingEntry& entry : entries) {
+    vector<FileStats> stats;
+    int folders = 0;
+    for (const Item& item : items) {
         vector<Byte> data, packed;
         Algorithm used = Algorithm::Stored;
+        FileStats stat;
 
-        if (!entry.isFolder) {
-            if (!FileManager::readFile(entry.diskPath, data)) {
-                cout << "Could not read: " << toUtf8(entry.diskPath) << "\n";
-                return giveUp(file, archiveFile);
+        if (!item.isFolder) {
+            if (!FileManager::readFile(item.diskPath, data)) {
+                cout << "Could not read: " << item.diskPath.string() << "\n";
+                return false;
             }
-            used = algorithm;
-            if (!Compressor::compress(used, data, packed)) {
-                cout << "Could not compress: " << entry.archivePath << "\n";
-                return giveUp(file, archiveFile);
+            auto start = Stats::now();
+            if (algorithm == Algorithm::Auto) {
+                // Try them all and keep the smallest (Week 7)
+                used = Compressor::compressBest(data, packed, level);
+            } else {
+                used = algorithm;
+                if (!Compressor::compress(used, data, packed, level)) {
+                    cout << "Could not compress: " << item.archivePath << "\n";
+                    return false;
+                }
+                // Never let a file get bigger; keep it as it is instead
+                if (packed.size() > data.size()) {
+                    used = Algorithm::Stored;
+                    packed = data;
+                }
             }
-            // Never let a file get bigger; keep it as it is instead.
-            // (Week 7 will try every algorithm and keep the best one.)
-            if (used != Algorithm::Stored && packed.size() > data.size()) {
-                used = Algorithm::Stored;
-                packed = data;
+            stat.compressMs = Stats::millisecondsSince(start);
+
+            // Quick check: unpack it again right away. This measures the
+            // decompression time and makes sure we never save a broken file.
+            vector<Byte> check;
+            start = Stats::now();
+            bool same = Compressor::decompress(used, packed, data.size(), check) &&
+                        check == data;
+            stat.decompressMs = Stats::millisecondsSince(start);
+            if (!same) {
+                cout << "Check failed, the file does not unpack correctly: "
+                     << item.archivePath << "\n";
+                return false;
             }
         }
 
-        putNumber(file, entry.isFolder ? 1 : 0, 1);
-        putNumber(file, static_cast<uint8_t>(used), 1);
-        putNumber(file, entry.archivePath.size(), 2);
-        file.write(entry.archivePath.data(), entry.archivePath.size());
-        putNumber(file, data.size(), 8);
-        putNumber(file, packed.size(), 8);
-        putNumber(file, 0, 4);  // CRC32 goes here in Week 8
-        if (!packed.empty()) {
-            file.write(reinterpret_cast<const char*>(packed.data()), packed.size());
-        }
-        if (!file) {
-            cout << "Could not write: " << archivePath << "\n";
-            return giveUp(file, archiveFile);
-        }
+        saveNumber(out, item.isFolder ? 1 : 0, 1);
+        saveNumber(out, static_cast<uint8_t>(used), 1);
+        saveNumber(out, item.archivePath.size(), 2);
+        out.insert(out.end(), item.archivePath.begin(), item.archivePath.end());
+        saveNumber(out, data.size(), 8);
+        saveNumber(out, packed.size(), 8);
+        saveNumber(out, 0, 4);  // CRC32 goes here in Week 8
+        out.insert(out.end(), packed.begin(), packed.end());
 
-        if (entry.isFolder) {
-            cout << "  added  " << entry.archivePath << "/\n";
+        if (item.isFolder) {
+            folders++;
         } else {
-            cout << "  added  " << entry.archivePath << "  " << data.size()
-                 << " -> " << packed.size() << " bytes (" << Compressor::name(used)
-                 << ")\n";
-            totalOriginal += data.size();
-            totalCompressed += packed.size();
-            fileCount++;
+            stat.name = item.archivePath;
+            stat.originalSize = data.size();
+            stat.compressedSize = packed.size();
+            stat.algorithm = used;
+            stats.push_back(stat);
         }
     }
 
-    file.close();
-    if (!file) {
-        cout << "Could not finish writing: " << archivePath << "\n";
-        fs::remove(archiveFile, error);
+    // Step 4: write it (only now, so a failure never leaves half an archive)
+    if (!FileManager::writeFile(archivePath, out)) {
+        cout << "Could not write: " << archivePath << "\n";
         return false;
     }
-    cout << fileCount << " files, " << totalOriginal << " bytes -> "
-         << totalCompressed << " bytes of data\n";
+    Stats::printTable(stats);
+    cout << stats.size() << " files and " << folders << " folders added to "
+         << archivePath << " (" << out.size() << " bytes)\n";
     return true;
 }
 
-// ---------- List ----------
+// ---------- Reading and checking an archive ----------
 
-// Prints why the archive is broken and returns false
-static bool damaged(uint64_t index, const string& reason) {
-    cout << "Archive is damaged (entry " << index + 1 << "): " << reason << "\n";
-    return false;
-}
-
-bool Archive::list(const string& archivePath, vector<ArchiveEntry>& entries) {
+// Reads the file and fills 'entries'. Every number is checked before we
+// trust it, so a damaged or cut-off archive gives false and not a crash.
+static bool readArchive(const string& archivePath, vector<Byte>& in,
+                        vector<ArchiveEntry>& entries) {
     entries.clear();
-    fs::path archiveFile(archivePath);
-    ifstream file(archiveFile, ios::binary);
-    long long fileSize = FileManager::getFileSize(archiveFile);
-    if (!file || fileSize < 0) {
+    if (!FileManager::readFile(archivePath, in)) {
         cout << "Could not open: " << archivePath << "\n";
         return false;
     }
 
     // Header
-    char magic[4];
-    if (!file.read(magic, 4) || !equal(magic, magic + 4, MAGIC)) {
+    const string magic = "CMPX";
+    size_t position = 4;
+    uint64_t version, flags, count;
+    if (in.size() < 4 || !equal(magic.begin(), magic.end(), in.begin())) {
         cout << "Not a CompressX archive: " << archivePath << "\n";
         return false;
     }
-    uint64_t version, flags, count;
-    if (!getNumber(file, version, 1) || !getNumber(file, flags, 1) ||
-        !getNumber(file, count, 4)) {
+    if (!loadNumber(in, position, 1, version) || !loadNumber(in, position, 1, flags) ||
+        !loadNumber(in, position, 4, count)) {
         cout << "Archive is damaged: the header is cut off\n";
         return false;
     }
-    if (version != VERSION || flags != 0) {
-        cout << "This archive was made by a newer CompressX (version "
-             << version << ")\n";
+    if (version != 1 || flags != 0) {
+        cout << "This archive was made by a newer CompressX\n";
         return false;
     }
 
-    // Entries. Every number is checked before we trust it.
+    // Entries
     for (uint64_t i = 0; i < count; i++) {
-        uint64_t type, algorithm, pathLength;
-        if (!getNumber(file, type, 1) || !getNumber(file, algorithm, 1) ||
-            !getNumber(file, pathLength, 2)) {
-            return damaged(i, "the file ends too soon");
+        uint64_t type, algorithm, pathLength, originalSize, packedSize, crc;
+        string why;  // what is wrong with this entry, if anything
+
+        if (!loadNumber(in, position, 1, type) ||
+            !loadNumber(in, position, 1, algorithm) ||
+            !loadNumber(in, position, 2, pathLength) ||
+            in.size() - position < pathLength) {
+            why = "the file ends too soon";
         }
-        string path(pathLength, '\0');
-        if (pathLength > 0 && !file.read(&path[0], pathLength)) {
-            return damaged(i, "the file ends too soon");
+        string path;
+        if (why.empty()) {
+            path.assign(in.begin() + position, in.begin() + position + pathLength);
+            position += pathLength;
+            if (!loadNumber(in, position, 8, originalSize) ||
+                !loadNumber(in, position, 8, packedSize) ||
+                !loadNumber(in, position, 4, crc)) {
+                why = "the file ends too soon";
+            }
         }
-        uint64_t originalSize, compressedSize, crc;
-        if (!getNumber(file, originalSize, 8) || !getNumber(file, compressedSize, 8) ||
-            !getNumber(file, crc, 4)) {
-            return damaged(i, "the file ends too soon");
+        if (why.empty()) {
+            if (type > 1) {
+                why = "unknown entry type";
+            } else if (!Compressor::isKnown(algorithm)) {
+                why = "unknown algorithm";
+            } else if (!Archive::isSafePath(path)) {
+                why = "unsafe path \"" + path + "\"";
+            } else if (type == 1 && (algorithm != 0 || originalSize != 0 || packedSize != 0)) {
+                why = "a folder cannot have data";
+            } else if (algorithm == 0 && originalSize != packedSize) {
+                why = "stored sizes do not match";
+            } else if (packedSize > in.size() - position) {
+                why = "the data is cut off";
+            }
+        }
+        if (!why.empty()) {
+            cout << "Archive is damaged (entry " << i + 1 << "): " << why << "\n";
+            return false;
         }
 
-        ArchiveEntry entry;
-        entry.path = path;
-        entry.isFolder = type == 1;
-        entry.algorithm = static_cast<Algorithm>(algorithm);
-        entry.originalSize = originalSize;
-        entry.compressedSize = compressedSize;
-        entry.crc = static_cast<uint32_t>(crc);
-        entry.dataOffset = static_cast<uint64_t>(file.tellg());
-
-        if (type > 1) {
-            return damaged(i, "unknown entry type");
-        }
-        if (!Compressor::isKnown(algorithm)) {
-            return damaged(i, "unknown algorithm " + to_string(algorithm));
-        }
-        if (!isSafePath(path)) {
-            return damaged(i, "unsafe path \"" + path + "\"");
-        }
-        if (entry.isFolder && (entry.algorithm != Algorithm::Stored ||
-                               originalSize != 0 || compressedSize != 0)) {
-            return damaged(i, "a folder cannot have data");
-        }
-        if (entry.algorithm == Algorithm::Stored && originalSize != compressedSize) {
-            return damaged(i, "stored sizes do not match");
-        }
-        if (compressedSize > static_cast<uint64_t>(fileSize) - entry.dataOffset) {
-            return damaged(i, "the data is cut off");
-        }
-
-        file.seekg(static_cast<streamoff>(compressedSize), ios::cur);
-        entries.push_back(entry);
+        entries.push_back({path, type == 1, static_cast<Algorithm>(algorithm),
+                           originalSize, packedSize, position});
+        position += packedSize;
     }
 
-    if (static_cast<long long>(file.tellg()) != fileSize) {
+    if (position != in.size()) {
         cout << "Archive is damaged: extra bytes after the last entry\n";
         return false;
     }
     return true;
+}
+
+bool Archive::list(const string& archivePath, vector<ArchiveEntry>& entries) {
+    vector<Byte> in;
+    return readArchive(archivePath, in, entries);
 }
 
 // ---------- Extract ----------
@@ -346,8 +281,9 @@ bool Archive::list(const string& archivePath, vector<ArchiveEntry>& entries) {
 bool Archive::extract(const string& archivePath, const string& outputFolder,
                       const vector<string>& only) {
     // Check the whole archive before writing anything
+    vector<Byte> in;
     vector<ArchiveEntry> entries;
-    if (!list(archivePath, entries)) {
+    if (!readArchive(archivePath, in, entries)) {
         return false;
     }
 
@@ -359,8 +295,8 @@ bool Archive::extract(const string& archivePath, const string& outputFolder,
         }
         bool found = false;
         for (size_t i = 0; i < entries.size(); i++) {
-            const string& path = entries[i].path;
-            if (path == name || path.compare(0, name.size() + 1, name + "/") == 0) {
+            // The name itself, or anything inside it
+            if (entries[i].path == name || entries[i].path.rfind(name + "/", 0) == 0) {
                 wanted[i] = true;
                 found = true;
             }
@@ -371,73 +307,62 @@ bool Archive::extract(const string& archivePath, const string& outputFolder,
         }
     }
 
-    fs::path outFolder(outputFolder);
-    error_code error;
-    fs::create_directories(outFolder, error);
-    if (error) {
-        cout << "Could not create folder: " << outputFolder << "\n";
-        return false;
-    }
+    vector<FileStats> stats;
+    try {
+        for (size_t i = 0; i < entries.size(); i++) {
+            if (!wanted[i]) {
+                continue;
+            }
+            const ArchiveEntry& entry = entries[i];
+            fs::path target = fs::path(outputFolder) / entry.path;
 
-    ifstream file(fs::path(archivePath), ios::binary);
-    int count = 0;
-    for (size_t i = 0; i < entries.size(); i++) {
-        if (!wanted[i]) {
-            continue;
-        }
-        const ArchiveEntry& entry = entries[i];
-        fs::path target = outFolder / fromUtf8(entry.path);
+            if (entry.isFolder) {
+                fs::create_directories(target);
+                continue;
+            }
 
-        if (entry.isFolder) {
-            fs::create_directories(target, error);
-            if (error) {
-                cout << "Could not create folder: " << toUtf8(target) << "\n";
+            // Its folder may not exist yet if only this file was asked for
+            fs::create_directories(target.parent_path());
+            vector<Byte> packed(in.begin() + entry.dataStart,
+                                in.begin() + entry.dataStart + entry.compressedSize);
+            vector<Byte> data;
+            auto start = Stats::now();
+            bool good = Compressor::decompress(entry.algorithm, packed,
+                                               entry.originalSize, data);
+            FileStats stat;
+            stat.decompressMs = Stats::millisecondsSince(start);
+            if (!good) {
+                cout << "Archive is damaged: the data of " << entry.path
+                     << " does not unpack correctly\n";
                 return false;
             }
-            continue;
+            if (!FileManager::writeFile(target, data)) {
+                cout << "Could not write: " << target.string() << "\n";
+                return false;
+            }
+            stat.name = entry.path;
+            stat.originalSize = entry.originalSize;
+            stat.compressedSize = entry.compressedSize;
+            stat.algorithm = entry.algorithm;
+            stats.push_back(stat);
         }
-
-        // Its folder may not exist yet if only this file was asked for
-        fs::create_directories(target.parent_path(), error);
-        if (error) {
-            cout << "Could not create folder: " << toUtf8(target.parent_path())
-                 << "\n";
-            return false;
-        }
-
-        vector<Byte> packed(entry.compressedSize), data;
-        file.seekg(static_cast<streamoff>(entry.dataOffset));
-        if (!packed.empty() &&
-            !file.read(reinterpret_cast<char*>(packed.data()), packed.size())) {
-            cout << "Could not read the data of: " << entry.path << "\n";
-            return false;
-        }
-        if (!Compressor::decompress(entry.algorithm, packed, entry.originalSize,
-                                    data)) {
-            cout << "Archive is damaged: the data of " << entry.path
-                 << " does not unpack correctly\n";
-            return false;
-        }
-        if (!FileManager::writeFile(target, data)) {
-            cout << "Could not write: " << toUtf8(target) << "\n";
-            return false;
-        }
-        cout << "  extracted  " << entry.path << "\n";
-        count++;
+    } catch (const fs::filesystem_error& error) {
+        cout << "Could not create a folder: " << error.what() << "\n";
+        return false;
     }
-    cout << count << " files extracted to " << outputFolder << "\n";
+    Stats::printTable(stats);
+    cout << stats.size() << " files extracted to " << outputFolder << "\n";
     return true;
 }
 
 // ---------- Path safety ----------
 
 bool Archive::isSafePath(const string& path) {
-    if (path.empty() || path.size() > 65535 || path[0] == '/') {
+    if (path.empty() || path[0] == '/' || path.size() > 65535) {
         return false;
     }
     // "\" is a separator on Windows and ":" makes a drive letter like C:
-    if (path.find('\\') != string::npos || path.find(':') != string::npos ||
-        path.find('\0') != string::npos) {
+    if (path.find_first_of(string("\\:\0", 3)) != string::npos) {
         return false;
     }
     // Check every part between the slashes
