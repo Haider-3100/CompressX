@@ -18,7 +18,7 @@ printf 'spaces' > "data/proj/file with spaces.txt"
 cp "$CX" data/proj/program.exe
 head -c 5000 /dev/urandom > single.bin
 
-for m in store rle huffman; do
+for m in store rle huffman lz77; do
   rm -rf out; 
   "$CX" a -m $m t.cx data/proj single.bin data/proj/src/text.txt >/dev/null || { bad "create $m"; continue; }
   "$CX" x t.cx out >/dev/null || { bad "extract $m"; continue; }
@@ -31,10 +31,11 @@ for m in store rle huffman; do
   # empty file alone
   rm -rf o2; "$CX" a -m $m e.cx data/proj/empty.txt >/dev/null && "$CX" x e.cx o2 >/dev/null && [ -f o2/empty.txt ] && ok "only empty file $m" || bad "only empty file $m"
 done
-"$CX" l t.cx | grep -q "rle\|huffman" && ok "list shows methods" || bad "list"
+"$CX" l t.cx | grep -q "rle\|huffman\|lz77" && ok "list shows methods" || bad "list"
 # check rle/huffman actually used (not all stored)
 "$CX" a -m rle r.cx data/proj/zeros.bin >/dev/null; "$CX" l r.cx | grep -q " rle " && ok "rle used on zeros" || bad "rle used"
 "$CX" a -m huffman h.cx data/proj/src/text.txt >/dev/null; "$CX" l h.cx | grep -q "huffman" && ok "huffman used on text" || bad "huffman used"
+"$CX" a -m lz77 z.cx data/proj/src/text.txt >/dev/null; "$CX" l z.cx | grep -q "lz77" && ok "lz77 used on text" || bad "lz77 used"
 "$CX" a -m rle r2.cx data/proj/random.bin >/dev/null; "$CX" l r2.cx | grep -q "store" && ok "random falls back to store" || bad "fallback"
 
 # Extract one file / one folder
@@ -53,7 +54,7 @@ rm -rf q; "$CX" a sl.cx data/proj/ >/dev/null && "$CX" x sl.cx q >/dev/null && d
 [ ! -e nf.cx ] && ok "no partial archive left" || bad "partial archive left"
 
 # Old commands still work
-for m in rle huffman; do "$CX" c $m data/proj/src/text.txt o.$m >/dev/null && "$CX" d $m o.$m back.$m >/dev/null && cmp -s back.$m data/proj/src/text.txt && ok "old c/d $m" || bad "old c/d $m"; done
+for m in rle huffman lz77; do "$CX" c $m data/proj/src/text.txt o.$m >/dev/null && "$CX" d $m o.$m back.$m >/dev/null && cmp -s back.$m data/proj/src/text.txt && ok "old c/d $m" || bad "old c/d $m"; done
 
 # Corruption: every truncation must fail cleanly (no crash)
 "$CX" a -m huffman small.cx data/proj/src/deep >/dev/null
