@@ -3,15 +3,26 @@
 
 #include "Archive.h"
 #include "FileManager.h"
+<<<<<<< HEAD
 #include "Stats.h"
+=======
+#include "Huffman.h"
+#include "LZ77.h"
+#include "RLE.h"
+>>>>>>> ef0749803f2e756fb575154db0cdca71c9ab67ea
 
 using namespace std;
 
 void printUsage() {
     cout << "Usage:\n"
+<<<<<<< HEAD
          << "  compressx c [-l 1|2|3] <method> <input file> <output file>\n"
          << "  compressx d <method> <input file> <output file>\n"
          << "  compressx a [-m <method>] [-l 1|2|3] <archive.cx> <files or folders...>\n"
+=======
+         << "  compressx c|d rle|huffman|lz77 <input file> <output file>\n"
+         << "  compressx a [-m store|rle|huffman|lz77] <archive.cx> <files or folders...>\n"
+>>>>>>> ef0749803f2e756fb575154db0cdca71c9ab67ea
          << "  compressx x <archive.cx> <output folder> [paths inside archive...]\n"
          << "  compressx l <archive.cx>\n"
          << "Methods: store, rle, huffman, lz77, hybrid, auto (archives use auto by default)\n"
@@ -49,6 +60,7 @@ const size_t AUTO_HEADER = 9;
 
 // "c" and "d": compress or decompress one file
 int runSingleFile(int argc, char* argv[]) {
+<<<<<<< HEAD
     string mode = argc > 1 ? argv[1] : "";
     int next = 2;
     Algorithm algorithm = Algorithm::Auto;
@@ -58,6 +70,11 @@ int runSingleFile(int argc, char* argv[]) {
     }
     if ((mode != "c" && mode != "d") || argc - next != 3 ||
         !Compressor::fromName(argv[next], algorithm)) {
+=======
+    string mode = argc == 5 ? argv[1] : "";
+    string method = argc == 5 ? argv[2] : "";
+    if ((mode != "c" && mode != "d") || (method != "rle" && method != "huffman" && method != "lz77")) {
+>>>>>>> ef0749803f2e756fb575154db0cdca71c9ab67ea
         printUsage();
         return 1;
     }
@@ -73,6 +90,7 @@ int runSingleFile(int argc, char* argv[]) {
     FileStats stat;
     stat.name = inputPath;
     vector<Byte> result;
+<<<<<<< HEAD
 
     if (mode == "c") {
         auto start = Stats::now();
@@ -80,6 +98,19 @@ int runSingleFile(int argc, char* argv[]) {
         if (algorithm == Algorithm::Auto) {
             used = Compressor::compressBest(data, result, level);
         } else if (!Compressor::compress(algorithm, data, result, level)) {
+=======
+    if (method == "rle") {
+        result = mode == "c" ? compress(data) : decompress(data);
+    } else if (method == "lz77") {
+        if (mode == "c") {
+            LZ77::compress(data, result);
+        } else if (!LZ77::decompress(data, result)) {
+            cout << "Not a valid LZ77 file: " << inputPath << "\n";
+            return 1;
+        }
+    } else if (mode == "c") {
+        if (!Huffman::compress(data, result)) {
+>>>>>>> ef0749803f2e756fb575154db0cdca71c9ab67ea
             cout << "File is too big for Huffman (4 GB or more)\n";
             return 1;
         }
