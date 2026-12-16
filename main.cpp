@@ -5,6 +5,11 @@
 #include "FileManager.h"
 #include "Stats.h"
 
+#ifdef _WIN32
+#define WIN32_LEAN_AND_MEAN  // only the basic parts of windows.h
+#include <windows.h>
+#endif
+
 using namespace std;
 
 void printUsage() {
@@ -205,6 +210,9 @@ int runList(const string& archivePath) {
 }
 
 int main(int argc, char* argv[]) {
+#ifdef _WIN32
+    SetConsoleOutputCP(CP_UTF8);  // show names like résumé.txt correctly
+#endif
     string command = argc > 1 ? argv[1] : "";
 
     if (command == "a") {
