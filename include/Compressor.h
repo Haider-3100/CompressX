@@ -15,7 +15,8 @@ enum class Algorithm : uint8_t {
     Stored = 0,   // not compressed, the bytes are kept as they are
     RLE = 1,
     Huffman = 2,
-    // Week 6 and 7 will add LZ77 = 3 and Hybrid = 4
+    LZ77 = 3,     // Week 6
+    // Week 7 will add Hybrid = 4
 };
 
 // Picks the right algorithm by its id, so the archive code does not
@@ -34,7 +35,7 @@ public:
     // True if 'id' is one of the numbers above
     static bool isKnown(uint8_t id);
 
-    // "store", "rle", "huffman" <-> Algorithm
+    // "store", "rle", "huffman", "lz77" <-> Algorithm
     static string name(Algorithm algorithm);
     static bool fromName(const string& name, Algorithm& algorithm);
 };
