@@ -27,6 +27,7 @@ bool Compressor::compress(Algorithm algorithm, const vector<Byte>& in,
     case Algorithm::Huffman:
         return Huffman::compress(in, out);
     case Algorithm::LZ77:
+<<<<<<< HEAD
         LZ77::compress(in, out, lz77Tries(level));
         return true;
     case Algorithm::Hybrid: {
@@ -38,6 +39,9 @@ bool Compressor::compress(Algorithm algorithm, const vector<Byte>& in,
     }
     case Algorithm::Auto:
         compressBest(in, out, level);
+=======
+        LZ77::compress(in, out);
+>>>>>>> ef0749803f2e756fb575154db0cdca71c9ab67ea
         return true;
     }
     return false;
@@ -108,14 +112,35 @@ bool Compressor::decompress(Algorithm algorithm, const vector<Byte>& in,
             return false;
         }
     }
+<<<<<<< HEAD
     if (!decode(algorithm, in, out)) {
+=======
+
+    case Algorithm::Huffman:
+        if (!Huffman::decompress(in, out)) {
+            return false;
+        }
+        break;
+
+    case Algorithm::LZ77:
+        if (!LZ77::decompress(in, out)) {
+            return false;
+        }
+        break;
+
+    default:
+>>>>>>> ef0749803f2e756fb575154db0cdca71c9ab67ea
         return false;
     }
     return out.size() == originalSize;
 }
 
 bool Compressor::isKnown(uint8_t id) {
+<<<<<<< HEAD
     return id <= static_cast<uint8_t>(Algorithm::Hybrid);
+=======
+    return id <= static_cast<uint8_t>(Algorithm::LZ77);
+>>>>>>> ef0749803f2e756fb575154db0cdca71c9ab67ea
 }
 
 string Compressor::name(Algorithm algorithm) {
@@ -128,10 +153,13 @@ string Compressor::name(Algorithm algorithm) {
         return "huffman";
     case Algorithm::LZ77:
         return "lz77";
+<<<<<<< HEAD
     case Algorithm::Hybrid:
         return "hybrid";
     case Algorithm::Auto:
         return "auto";
+=======
+>>>>>>> ef0749803f2e756fb575154db0cdca71c9ab67ea
     }
     return "unknown";
 }
@@ -145,10 +173,13 @@ bool Compressor::fromName(const string& name, Algorithm& algorithm) {
         algorithm = Algorithm::Huffman;
     } else if (name == "lz77") {
         algorithm = Algorithm::LZ77;
+<<<<<<< HEAD
     } else if (name == "hybrid") {
         algorithm = Algorithm::Hybrid;
     } else if (name == "auto") {
         algorithm = Algorithm::Auto;
+=======
+>>>>>>> ef0749803f2e756fb575154db0cdca71c9ab67ea
     } else {
         return false;
     }
