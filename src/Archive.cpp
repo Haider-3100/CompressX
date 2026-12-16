@@ -34,6 +34,26 @@ static bool loadNumber(const vector<Byte>& in, size_t& position, int size,
     return true;
 }
 
+// Tells the GUI (if there is one) which entry is next.
+// Returns false if the user pressed Cancel.
+static bool keepGoing(ArchiveReport* report, size_t done, size_t total,
+                      const string& name) {
+    if (report == nullptr || !report->progress || report->progress(done, total, name)) {
+        return true;
+    }
+    cout << "Cancelled\n";
+    return false;
+}
+
+// The command line prints the table, the GUI gets the numbers
+static void showStats(ArchiveReport* report, const vector<FileStats>& stats) {
+    if (report == nullptr) {
+        Stats::printTable(stats);
+    } else {
+        report->stats = stats;
+    }
+}
+
 // ---------- Create ----------
 
 // Something we are going to put in the archive
@@ -58,7 +78,7 @@ static string archiveName(const fs::path& input) {
 }
 
 bool Archive::create(const string& archivePath, const vector<string>& inputs,
-                     Algorithm algorithm, int level) {
+                     Algorithm algorithm, int level, ArchiveReport* report) {
     // Step 1: make the list of everything to add
     vector<Item> items;
     fs::path archiveFull = fs::weakly_canonical(archivePath);
@@ -116,7 +136,11 @@ bool Archive::create(const string& archivePath, const vector<string>& inputs,
 
     vector<FileStats> stats;
     int folders = 0;
+    size_t done = 0;
     for (const Item& item : items) {
+        if (!keepGoing(report, done++, items.size(), item.archivePath)) {
+            return false;
+        }
         vector<Byte> data, packed;
         Algorithm used = Algorithm::Stored;
         FileStats stat;
@@ -183,7 +207,7 @@ bool Archive::create(const string& archivePath, const vector<string>& inputs,
         cout << "Could not write: " << archivePath << "\n";
         return false;
     }
-    Stats::printTable(stats);
+    showStats(report, stats);
     cout << stats.size() << " files and " << folders << " folders added to "
          << archivePath << " (" << out.size() << " bytes)\n";
     return true;
@@ -221,7 +245,8 @@ static bool readArchive(const string& archivePath, vector<Byte>& in,
 
     // Entries
     for (uint64_t i = 0; i < count; i++) {
-        uint64_t type, algorithm, pathLength, originalSize, packedSize, crc;
+        uint64_t type = 0, algorithm = 0, pathLength = 0;
+        uint64_t originalSize = 0, packedSize = 0, crc = 0;
         string why;  // what is wrong with this entry, if anything
 
         if (!loadNumber(in, position, 1, type) ||
@@ -293,12 +318,17 @@ static string unpackAndCheck(const vector<Byte>& in, const ArchiveEntry& entry,
     return "BAD";
 }
 
-bool Archive::list(const string& archivePath, vector<ArchiveEntry>& entries) {
+bool Archive::list(const string& archivePath, vector<ArchiveEntry>& entries,
+                   ArchiveReport* report) {
     vector<Byte> in;
     if (!readArchive(archivePath, in, entries)) {
         return false;
     }
+    size_t done = 0;
     for (ArchiveEntry& entry : entries) {
+        if (!keepGoing(report, done++, entries.size(), entry.path)) {
+            return false;
+        }
         if (!entry.isFolder) {
             vector<Byte> data;
             entry.check = unpackAndCheck(in, entry, data);
@@ -313,7 +343,7 @@ bool Archive::list(const string& archivePath, vector<ArchiveEntry>& entries) {
 // ---------- Extract ----------
 
 bool Archive::extract(const string& archivePath, const string& outputFolder,
-                      const vector<string>& only) {
+                      const vector<string>& only, ArchiveReport* report) {
     // Check the whole archive before writing anything
     vector<Byte> in;
     vector<ArchiveEntry> entries;
@@ -324,6 +354,8 @@ bool Archive::extract(const string& archivePath, const string& outputFolder,
     // Decide which entries to unpack
     vector<bool> wanted(entries.size(), only.empty());
     for (string name : only) {
+        // Windows users may type "\", but the archive always uses "/"
+        replace(name.begin(), name.end(), '\\', '/');
         while (!name.empty() && name.back() == '/') {
             name.pop_back();
         }
@@ -349,6 +381,9 @@ bool Archive::extract(const string& archivePath, const string& outputFolder,
                 continue;
             }
             const ArchiveEntry& entry = entries[i];
+            if (!keepGoing(report, i, entries.size(), entry.path)) {
+                return false;
+            }
             fs::path target = fs::path(outputFolder) / entry.path;
 
             if (entry.isFolder) {
@@ -391,7 +426,7 @@ bool Archive::extract(const string& archivePath, const string& outputFolder,
         cout << "Could not create a folder: " << error.what() << "\n";
         return false;
     }
-    Stats::printTable(stats);
+    showStats(report, stats);
     cout << stats.size() << " files extracted to " << outputFolder << "\n";
     if (noCrcFiles > 0) {
         cout << noCrcFiles << " files have no CRC32 (made before Week 8), not checked\n";
