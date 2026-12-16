@@ -4,7 +4,7 @@
 
 using namespace std;
 
-long long FileManager::getFileSize(const string& path) {
+long long FileManager::getFileSize(const filesystem::path& path) {
     // Open at the end of the file ("ate"), so the position equals the size
     ifstream file(path, ios::binary | ios::ate);
     if (!file) {
@@ -13,7 +13,7 @@ long long FileManager::getFileSize(const string& path) {
     return static_cast<long long>(file.tellg());
 }
 
-bool FileManager::readFile(const string& path, vector<Byte>& data,
+bool FileManager::readFile(const filesystem::path& path, vector<Byte>& data,
                            size_t chunkSize) {
     ifstream file(path, ios::binary);
     if (!file || chunkSize == 0) {
@@ -31,7 +31,7 @@ bool FileManager::readFile(const string& path, vector<Byte>& data,
     return true;
 }
 
-bool FileManager::writeFile(const string& path, const vector<Byte>& data) {
+bool FileManager::writeFile(const filesystem::path& path, const vector<Byte>& data) {
     ofstream file(path, ios::binary);
     if (!file) {
         return false;
@@ -42,7 +42,8 @@ bool FileManager::writeFile(const string& path, const vector<Byte>& data) {
     return static_cast<bool>(file);
 }
 
-bool FileManager::compareFiles(const string& file1, const string& file2) {
+bool FileManager::compareFiles(const filesystem::path& file1,
+                               const filesystem::path& file2) {
     vector<Byte> a, b;
     if (!readFile(file1, a) || !readFile(file2, b)) {
         return false;
