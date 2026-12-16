@@ -14,6 +14,7 @@ add_executable(compressx
     src/Compressor.cpp
     src/Archive.cpp
     src/Stats.cpp
+    src/CRC32.cpp
 )
 
 target_include_directories(compressx PRIVATE include)
