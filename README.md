@@ -11,6 +11,28 @@ cmake -S . -B build
 cmake --build build
 ```
 
+## The window (GUI, Windows)
+
+```
+.\build_gui.bat                  # needs only g++ from MSYS2, no CMake
+.\build\compressx_gui.exe
+```
+
+- **Compress** tab: drop files or folders on the window (or use the buttons, or
+  paste a path), choose the method and level, and press Compress. The same
+  statistics as on the command line are shown in a table.
+- **Extract** tab: drop a `.cx` file on the window to see what is inside and
+  if the CRC32 of every file is ok. Extract everything or only the ticked files.
+- The work runs on a second thread, so the window does not freeze. Cancel stops
+  before the next file.
+- `build\compressx_gui.exe --selftest <new folder>` compresses and extracts test
+  files with the same functions the buttons use and compares every byte. It has
+  no console, so in PowerShell add `| Out-Host` to see the text.
+
+The code is in `gui/`: `gui_main.cpp` (the window), `Screens.cpp` (what is
+drawn), `App.cpp` (what the buttons do), `JobRunner.cpp` (the second thread).
+Dear ImGui 1.93.1 (MIT license) is in `third_party/imgui`.
+
 ## Run
 
 ### One file (Weeks 1-4)
