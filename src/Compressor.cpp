@@ -22,7 +22,7 @@ bool Compressor::compress(Algorithm algorithm, const vector<Byte>& in,
         out = in;
         return true;
     case Algorithm::RLE:
-        out = ::compress(in);  // "::" means the RLE function, not this one
+        RLE::compress(in, out);
         return true;
     case Algorithm::Huffman:
         return Huffman::compress(in, out);
@@ -71,8 +71,7 @@ bool Compressor::decode(Algorithm algorithm, const vector<Byte>& in,
         out = in;
         return true;
     case Algorithm::RLE:
-        out = ::decompress(in);
-        return true;
+        return RLE::decompress(in, out);
     case Algorithm::Huffman:
         return Huffman::decompress(in, out);
     case Algorithm::LZ77:
