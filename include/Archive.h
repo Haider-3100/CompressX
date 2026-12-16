@@ -2,10 +2,12 @@
 #define ARCHIVE_H
 
 #include <cstdint>
+#include <functional>
 #include <string>
 #include <vector>
 
 #include "Compressor.h"
+#include "Stats.h"
 
 using namespace std;
 
@@ -43,6 +45,15 @@ struct ArchiveEntry {
     string check;      // after list(): "ok", "BAD", "none" (no CRC) or "-" (folder)
 };
 
+// Extra information for a program with a window (the GUI). The functions
+// below take an optional pointer to one. The command line leaves it out
+// and gets its table printed, the GUI gets the numbers in 'stats' instead.
+struct ArchiveReport {
+    vector<FileStats> stats;
+    // Called before every entry. Return false to cancel the work.
+    function<bool(size_t done, size_t total, const string& name)> progress;
+};
+
 class Archive {
 public:
     // Puts files and folders (with everything inside them) into a new
@@ -50,13 +61,15 @@ public:
     // Algorithm::Auto picks the smallest algorithm for every file.
     // Prints a statistics table at the end.
     static bool create(const string& archivePath, const vector<string>& inputs,
-                       Algorithm algorithm, int level = DEFAULT_LEVEL);
+                       Algorithm algorithm, int level = DEFAULT_LEVEL,
+                       ArchiveReport* report = nullptr);
 
     // Reads the archive and unpacks every file in memory (nothing is
     // written) to compare it with its saved CRC32. The result is in
     // 'check' of every entry. Returns false only if the archive cannot be
     // read; a file with a wrong CRC is marked "BAD".
-    static bool list(const string& archivePath, vector<ArchiveEntry>& entries);
+    static bool list(const string& archivePath, vector<ArchiveEntry>& entries,
+                     ArchiveReport* report = nullptr);
 
     // Unpacks into 'outputFolder'. If 'only' is not empty, just those
     // paths (a folder name takes everything inside it). Prints a
@@ -65,7 +78,8 @@ public:
     // name and skipped, the other files are still unpacked, and the
     // result is false.
     static bool extract(const string& archivePath, const string& outputFolder,
-                        const vector<string>& only);
+                        const vector<string>& only,
+                        ArchiveReport* report = nullptr);
 
     // False for paths that could write outside the output folder:
     // starting with "/", containing "\" or ":", or with an empty, "." or
