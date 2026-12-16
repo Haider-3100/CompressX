@@ -2,7 +2,11 @@
 
 A C++ file compression tool (custom `.cx` format), built from scratch.
 
+<<<<<<< HEAD
 Current progress: **Week 7 - Hybrid compression, auto-selection, levels and statistics**
+=======
+Current progress: **Week 6 - LZ77 (on top of the Week 5 archives)**
+>>>>>>> ef0749803f2e756fb575154db0cdca71c9ab67ea
 
 ## Build
 
@@ -21,9 +25,14 @@ build/compressx d huffman samples/example.huf samples/copy.txt
 build/compressx c -l 3 auto samples/example.txt samples/example.cmp
 ```
 
+<<<<<<< HEAD
 `c` compresses, `d` decompresses. Choose the method with `store`, `rle`,
 `huffman`, `lz77`, `hybrid` or `auto` (use the same method to decompress as you
 used to compress).
+=======
+`c` compresses, `d` decompresses. Choose the method with `rle`, `huffman` or `lz77`
+(use the same method to decompress as you used to compress).
+>>>>>>> ef0749803f2e756fb575154db0cdca71c9ab67ea
 
 ### Archives (Week 5)
 
@@ -38,9 +47,14 @@ build/compressx x samples.cx restored samples/example.txt   # extract one file
 
 - `a` takes any mix of files and folders. Folders are added with everything
   inside them, including empty folders and empty files.
+<<<<<<< HEAD
 - `-m` is `store`, `rle`, `huffman`, `lz77`, `hybrid` or `auto` (default `auto`
   since Week 7). If a file would get bigger, it is stored as it is instead.
 - `-l` is the level: `1` fast, `2` normal (default), `3` best.
+=======
+- `-m` is `store`, `rle`, `huffman` or `lz77` (default `huffman`). If a file would get
+  bigger, it is stored as it is instead.
+>>>>>>> ef0749803f2e756fb575154db0cdca71c9ab67ea
 - `x` puts everything under the output folder, keeping the folder structure.
   You can name files or folders to extract only those.
 - Paths that could escape the output folder (`..`, absolute paths, `C:`) are
@@ -64,6 +78,7 @@ is in `include/LZ77.h` and `src/LZ77.cpp`.
 - Very random data gets a bit bigger (about 1/8 extra). Archives avoid this by
   storing the file as it is when the result is not smaller.
 
+<<<<<<< HEAD
 ### Hybrid, auto, levels and statistics (Week 7)
 
 - **Hybrid** (algorithm id 4): LZ77 first, then Huffman on the LZ77 output.
@@ -101,3 +116,7 @@ is in `include/LZ77.h` and `src/LZ77.cpp`.
 Tests: `bash tests/lz77_roundtrip.sh build/compressx`,
 `bash tests/archive_roundtrip.sh build/compressx` and
 `bash tests/week7_roundtrip.sh build/compressx`.
+=======
+Tests: `bash tests/lz77_roundtrip.sh build/compressx` and
+`bash tests/archive_roundtrip.sh build/compressx`.
+>>>>>>> ef0749803f2e756fb575154db0cdca71c9ab67ea
