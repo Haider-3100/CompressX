@@ -16,11 +16,15 @@ enum class Algorithm : uint8_t {
     RLE = 1,
     Huffman = 2,
     LZ77 = 3,     // Week 6
+<<<<<<< HEAD
     Hybrid = 4,   // Week 7: LZ77 first, then Huffman on the LZ77 output
 
     // Not a real algorithm: "try them all and keep the smallest".
     // It is never saved in an archive (the one that won is saved instead).
     Auto = 255
+=======
+    // Week 7 will add Hybrid = 4
+>>>>>>> ef0749803f2e756fb575154db0cdca71c9ab67ea
 };
 
 // Compression levels (Week 7):
@@ -55,7 +59,11 @@ public:
     // True if 'id' is one of the numbers saved in archives (0 to 4)
     static bool isKnown(uint8_t id);
 
+<<<<<<< HEAD
     // "store", "rle", "huffman", "lz77", "hybrid", "auto" <-> Algorithm
+=======
+    // "store", "rle", "huffman", "lz77" <-> Algorithm
+>>>>>>> ef0749803f2e756fb575154db0cdca71c9ab67ea
     static string name(Algorithm algorithm);
     static bool fromName(const string& name, Algorithm& algorithm);
 };
