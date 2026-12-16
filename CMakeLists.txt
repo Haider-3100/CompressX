@@ -10,6 +10,13 @@ add_executable(compressx
     src/Huffman.cpp
     src/BitReader.cpp
     src/BitWriter.cpp
+    src/Compressor.cpp
+    src/Archive.cpp
 )
 
 target_include_directories(compressx PRIVATE include)
+
+# Older GCC (before 9) needs this extra library for std::filesystem
+if(CMAKE_CXX_COMPILER_ID STREQUAL "GNU" AND CMAKE_CXX_COMPILER_VERSION VERSION_LESS 9.0)
+    target_link_libraries(compressx PRIVATE stdc++fs)
+endif()
