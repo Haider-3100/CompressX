@@ -1,0 +1,2 @@
+// Puts compressx.manifest inside the .exe (1 = this program, 24 = manifest)
+1 24 "compressx.manifest"
