@@ -30,11 +30,7 @@ static void writeNumber(vector<Byte>& out, uint64_t value, int bytes) {
     }
 }
 
-<<<<<<< HEAD
 void LZ77::compress(const vector<Byte>& in, vector<Byte>& out, int maxTries) {
-=======
-void LZ77::compress(const vector<Byte>& in, vector<Byte>& out) {
->>>>>>> ef0749803f2e756fb575154db0cdca71c9ab67ea
     out.clear();
     writeNumber(out, in.size(), 8);
 
@@ -63,11 +59,7 @@ void LZ77::compress(const vector<Byte>& in, vector<Byte>& out) {
             long long candidate = head[hash3(in, pos)];
             int tries = 0;
             while (candidate >= 0 && pos - size_t(candidate) <= WINDOW_SIZE &&
-<<<<<<< HEAD
                    tries < maxTries) {
-=======
-                   tries < MAX_TRIES) {
->>>>>>> ef0749803f2e756fb575154db0cdca71c9ab67ea
                 // The copy may run past 'pos' (overlap), that is fine:
                 // "abcabcabc" becomes "abc" + "go back 3, copy 6"
                 size_t length = 0;
