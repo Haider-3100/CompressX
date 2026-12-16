@@ -28,10 +28,14 @@ public:
     static const int MAX_MATCH = 258;      // longest copy one token can hold
     static const int MAX_TRIES = 64;       // earlier spots we check per position
 
+<<<<<<< HEAD
     // 'maxTries' = how many earlier spots to check per position. More tries
     // can find longer matches but take longer (Week 7 compression levels).
     static void compress(const vector<Byte>& in, vector<Byte>& out,
                          int maxTries = MAX_TRIES);
+=======
+    static void compress(const vector<Byte>& in, vector<Byte>& out);
+>>>>>>> ef0749803f2e756fb575154db0cdca71c9ab67ea
 
     // Returns false if the input is damaged or not an LZ77 file
     static bool decompress(const vector<Byte>& in, vector<Byte>& out);
