@@ -5,6 +5,7 @@
 #include <iostream>
 #include <set>
 
+#include "CRC32.h"
 #include "Stats.h"
 
 namespace fs = std::filesystem;
@@ -163,7 +164,7 @@ bool Archive::create(const string& archivePath, const vector<string>& inputs,
         out.insert(out.end(), item.archivePath.begin(), item.archivePath.end());
         saveNumber(out, data.size(), 8);
         saveNumber(out, packed.size(), 8);
-        saveNumber(out, 0, 4);  // CRC32 goes here in Week 8
+        saveNumber(out, CRC32::compute(data), 4);  // of the original bytes
         out.insert(out.end(), packed.begin(), packed.end());
 
         if (item.isFolder) {
@@ -260,7 +261,8 @@ static bool readArchive(const string& archivePath, vector<Byte>& in,
         }
 
         entries.push_back({path, type == 1, static_cast<Algorithm>(algorithm),
-                           originalSize, packedSize, position});
+                           originalSize, packedSize, position,
+                           static_cast<uint32_t>(crc), "-"});
         position += packedSize;
     }
 
@@ -271,9 +273,41 @@ static bool readArchive(const string& archivePath, vector<Byte>& in,
     return true;
 }
 
+// Unpacks one file into 'data' and compares it with its saved CRC32.
+// Returns "ok", "BAD" (wrong CRC), "none" (an old archive with no CRC)
+// or "damaged" (the data does not even unpack).
+static string unpackAndCheck(const vector<Byte>& in, const ArchiveEntry& entry,
+                             vector<Byte>& data) {
+    vector<Byte> packed(in.begin() + entry.dataStart,
+                        in.begin() + entry.dataStart + entry.compressedSize);
+    if (!Compressor::decompress(entry.algorithm, packed, entry.originalSize, data)) {
+        return "damaged";
+    }
+    uint32_t crc = CRC32::compute(data);
+    if (crc == entry.crc) {
+        return "ok";  // an empty file has CRC 0, so it lands here too
+    }
+    if (entry.crc == 0) {
+        return "none";
+    }
+    return "BAD";
+}
+
 bool Archive::list(const string& archivePath, vector<ArchiveEntry>& entries) {
     vector<Byte> in;
-    return readArchive(archivePath, in, entries);
+    if (!readArchive(archivePath, in, entries)) {
+        return false;
+    }
+    for (ArchiveEntry& entry : entries) {
+        if (!entry.isFolder) {
+            vector<Byte> data;
+            entry.check = unpackAndCheck(in, entry, data);
+            if (entry.check == "damaged") {
+                entry.check = "BAD";
+            }
+        }
+    }
+    return true;
 }
 
 // ---------- Extract ----------
@@ -308,6 +342,7 @@ bool Archive::extract(const string& archivePath, const string& outputFolder,
     }
 
     vector<FileStats> stats;
+    int badFiles = 0, noCrcFiles = 0;
     try {
         for (size_t i = 0; i < entries.size(); i++) {
             if (!wanted[i]) {
@@ -323,18 +358,24 @@ bool Archive::extract(const string& archivePath, const string& outputFolder,
 
             // Its folder may not exist yet if only this file was asked for
             fs::create_directories(target.parent_path());
-            vector<Byte> packed(in.begin() + entry.dataStart,
-                                in.begin() + entry.dataStart + entry.compressedSize);
             vector<Byte> data;
             auto start = Stats::now();
-            bool good = Compressor::decompress(entry.algorithm, packed,
-                                               entry.originalSize, data);
+            string check = unpackAndCheck(in, entry, data);
             FileStats stat;
             stat.decompressMs = Stats::millisecondsSince(start);
-            if (!good) {
+            if (check == "damaged") {
                 cout << "Archive is damaged: the data of " << entry.path
                      << " does not unpack correctly\n";
                 return false;
+            }
+            if (check == "BAD") {
+                // Never write wrong data; skip this file and go on
+                cout << "CRC32 check FAILED, not written: " << entry.path << "\n";
+                badFiles++;
+                continue;
+            }
+            if (check == "none") {
+                noCrcFiles++;
             }
             if (!FileManager::writeFile(target, data)) {
                 cout << "Could not write: " << target.string() << "\n";
@@ -352,6 +393,14 @@ bool Archive::extract(const string& archivePath, const string& outputFolder,
     }
     Stats::printTable(stats);
     cout << stats.size() << " files extracted to " << outputFolder << "\n";
+    if (noCrcFiles > 0) {
+        cout << noCrcFiles << " files have no CRC32 (made before Week 8), not checked\n";
+    }
+    if (badFiles > 0) {
+        cout << badFiles << " files failed the CRC32 check and were skipped\n";
+        return false;
+    }
+    cout << "CRC32 check: all files ok\n";
     return true;
 }
 
