@@ -25,7 +25,8 @@ using namespace std;
 //   n bytes   path inside the archive, folders split by '/'
 //   8 bytes   original size
 //   8 bytes   compressed size
-//   4 bytes   CRC32 of the original bytes (always 0 until Week 8)
+//   4 bytes   CRC32 of the original bytes (Week 8). 0 means "no checksum":
+//             archives made before Week 8 always have 0 here.
 //   ...       the compressed bytes
 //
 // Folders are their own entries, so empty folders are kept too.
@@ -38,6 +39,8 @@ struct ArchiveEntry {
     uint64_t originalSize;
     uint64_t compressedSize;
     size_t dataStart;  // where its bytes start in the archive file
+    uint32_t crc;      // CRC32 of the original bytes, 0 = none saved
+    string check;      // after list(): "ok", "BAD", "none" (no CRC) or "-" (folder)
 };
 
 class Archive {
@@ -49,12 +52,18 @@ public:
     static bool create(const string& archivePath, const vector<string>& inputs,
                        Algorithm algorithm, int level = DEFAULT_LEVEL);
 
-    // Reads and checks the archive without unpacking anything
+    // Reads the archive and unpacks every file in memory (nothing is
+    // written) to compare it with its saved CRC32. The result is in
+    // 'check' of every entry. Returns false only if the archive cannot be
+    // read; a file with a wrong CRC is marked "BAD".
     static bool list(const string& archivePath, vector<ArchiveEntry>& entries);
 
     // Unpacks into 'outputFolder'. If 'only' is not empty, just those
     // paths (a folder name takes everything inside it). Prints a
     // statistics table with the time each file took to unpack.
+    // A file whose CRC32 does not match is NOT written: it is reported by
+    // name and skipped, the other files are still unpacked, and the
+    // result is false.
     static bool extract(const string& archivePath, const string& outputFolder,
                         const vector<string>& only);
 
