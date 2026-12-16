@@ -4,14 +4,15 @@
 #include "Archive.h"
 #include "FileManager.h"
 #include "Huffman.h"
+#include "LZ77.h"
 #include "RLE.h"
 
 using namespace std;
 
 void printUsage() {
     cout << "Usage:\n"
-         << "  compressx c|d rle|huffman <input file> <output file>\n"
-         << "  compressx a [-m store|rle|huffman] <archive.cx> <files or folders...>\n"
+         << "  compressx c|d rle|huffman|lz77 <input file> <output file>\n"
+         << "  compressx a [-m store|rle|huffman|lz77] <archive.cx> <files or folders...>\n"
          << "  compressx x <archive.cx> <output folder> [paths inside archive...]\n"
          << "  compressx l <archive.cx>\n";
 }
@@ -20,7 +21,7 @@ void printUsage() {
 int runSingleFile(int argc, char* argv[]) {
     string mode = argc == 5 ? argv[1] : "";
     string method = argc == 5 ? argv[2] : "";
-    if ((mode != "c" && mode != "d") || (method != "rle" && method != "huffman")) {
+    if ((mode != "c" && mode != "d") || (method != "rle" && method != "huffman" && method != "lz77")) {
         printUsage();
         return 1;
     }
@@ -36,6 +37,13 @@ int runSingleFile(int argc, char* argv[]) {
     vector<Byte> result;
     if (method == "rle") {
         result = mode == "c" ? compress(data) : decompress(data);
+    } else if (method == "lz77") {
+        if (mode == "c") {
+            LZ77::compress(data, result);
+        } else if (!LZ77::decompress(data, result)) {
+            cout << "Not a valid LZ77 file: " << inputPath << "\n";
+            return 1;
+        }
     } else if (mode == "c") {
         if (!Huffman::compress(data, result)) {
             cout << "File is too big for Huffman (4 GB or more)\n";
