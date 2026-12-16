@@ -2,11 +2,7 @@
 
 A C++ file compression tool (custom `.cx` format), built from scratch.
 
-<<<<<<< HEAD
-Current progress: **Week 7 - Hybrid compression, auto-selection, levels and statistics**
-=======
-Current progress: **Week 6 - LZ77 (on top of the Week 5 archives)**
->>>>>>> ef0749803f2e756fb575154db0cdca71c9ab67ea
+Current progress: **Week 8 (CRC32 only) - integrity checks on top of Week 7**
 
 ## Build
 
@@ -25,14 +21,9 @@ build/compressx d huffman samples/example.huf samples/copy.txt
 build/compressx c -l 3 auto samples/example.txt samples/example.cmp
 ```
 
-<<<<<<< HEAD
 `c` compresses, `d` decompresses. Choose the method with `store`, `rle`,
 `huffman`, `lz77`, `hybrid` or `auto` (use the same method to decompress as you
 used to compress).
-=======
-`c` compresses, `d` decompresses. Choose the method with `rle`, `huffman` or `lz77`
-(use the same method to decompress as you used to compress).
->>>>>>> ef0749803f2e756fb575154db0cdca71c9ab67ea
 
 ### Archives (Week 5)
 
@@ -47,14 +38,9 @@ build/compressx x samples.cx restored samples/example.txt   # extract one file
 
 - `a` takes any mix of files and folders. Folders are added with everything
   inside them, including empty folders and empty files.
-<<<<<<< HEAD
 - `-m` is `store`, `rle`, `huffman`, `lz77`, `hybrid` or `auto` (default `auto`
   since Week 7). If a file would get bigger, it is stored as it is instead.
 - `-l` is the level: `1` fast, `2` normal (default), `3` best.
-=======
-- `-m` is `store`, `rle`, `huffman` or `lz77` (default `huffman`). If a file would get
-  bigger, it is stored as it is instead.
->>>>>>> ef0749803f2e756fb575154db0cdca71c9ab67ea
 - `x` puts everything under the output folder, keeping the folder structure.
   You can name files or folders to extract only those.
 - Paths that could escape the output folder (`..`, absolute paths, `C:`) are
@@ -78,7 +64,6 @@ is in `include/LZ77.h` and `src/LZ77.cpp`.
 - Very random data gets a bit bigger (about 1/8 extra). Archives avoid this by
   storing the file as it is when the result is not smaller.
 
-<<<<<<< HEAD
 ### Hybrid, auto, levels and statistics (Week 7)
 
 - **Hybrid** (algorithm id 4): LZ77 first, then Huffman on the LZ77 output.
@@ -113,10 +98,30 @@ is in `include/LZ77.h` and `src/LZ77.cpp`.
       314957      133517   57.6%    2.36:1      21.74       4.80  TOTAL    (4 files)
 ```
 
+### CRC32 integrity check (Week 8)
+
+Only CRC32 was done from Week 8 (no chunked large files, no benchmarks).
+The code is in `include/CRC32.h` and `src/CRC32.cpp` (a 256-entry table,
+one lookup per byte; the CRC32 of `123456789` is `cbf43926`).
+
+- `a` saves the CRC32 of every file's **original** bytes in its entry.
+- `x` unpacks each file and checks its CRC32 before writing it. A file that
+  does not match is **not written**: its name is printed
+  (`CRC32 check FAILED, not written: ...`), the other files are still
+  extracted, and the program exits with 1.
+- `l` now unpacks every file in memory (nothing is written) and shows the
+  saved CRC32 and the result: `ok`, `BAD` or `none`. It exits with 1 if any
+  file is `BAD`.
+- Archives made before Week 8 have 0 as their CRC. 0 is treated as "no
+  checksum", so these archives still work; their files show `none`.
+
+```
+    Original      Packed   Saved  Method   CRC32     Check  Path
+          50           2   96.0%  rle      47d7ba7d  ok     a.txt
+           -           -       -  folder   -         -      dir/
+```
+
 Tests: `bash tests/lz77_roundtrip.sh build/compressx`,
-`bash tests/archive_roundtrip.sh build/compressx` and
-`bash tests/week7_roundtrip.sh build/compressx`.
-=======
-Tests: `bash tests/lz77_roundtrip.sh build/compressx` and
-`bash tests/archive_roundtrip.sh build/compressx`.
->>>>>>> ef0749803f2e756fb575154db0cdca71c9ab67ea
+`bash tests/archive_roundtrip.sh build/compressx`,
+`bash tests/week7_roundtrip.sh build/compressx` and
+`bash tests/crc32_test.sh build/compressx`.
