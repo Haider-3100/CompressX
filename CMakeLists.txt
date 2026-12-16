@@ -9,6 +9,7 @@ add_executable(compressx
     src/FileManager.cpp
     src/Huffman.cpp
     src/LZ77.cpp
+    src/RLE.cpp
     src/BitReader.cpp
     src/BitWriter.cpp
     src/Compressor.cpp
